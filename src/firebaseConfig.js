@@ -1,0 +1,16 @@
+const keysMissing =
+    !import.meta.env.VITE_FIREBASE_API_KEY ||
+    import.meta.env.VITE_FIREBASE_API_KEY === "PASTE_YOURS_HERE";
+
+if (keysMissing) {
+    console.error("Firebase keys not found. Check your .env.local file.");
+}
+
+export const firebaseConfig = {
+    apiKey: keysMissing ? "missing-api-key" : import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID
+};
