@@ -1,0 +1,31 @@
+
+.auth-container {
+    width: 400px;
+    max-width: 90%;
+    margin: 60px auto;
+}
+
+.auth-container h1 {
+    text-align: center;
+}
+
+.auth-container form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.auth-container input {
+    padding: 10px;
+    margin-bottom: 10px;
+}
+
+.auth-container button {
+    padding: 10px;
+    cursor: pointer;
+}
+
+.auth-container p {
+    text-align: center;
+    margin-top: 20px;
+}

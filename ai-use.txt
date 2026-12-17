@@ -1,0 +1,3 @@
+For this final project I didn't directly use AI to help with my project but I used google to ask questions
+and sometimes I would read their built in AI response, but I mostly used previous examples, projects, and assignments 
+from this class or from HCDE 310. I also watched a lot of videos on youtube to guide me as I built the website.

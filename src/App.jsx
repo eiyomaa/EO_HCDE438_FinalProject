@@ -1,160 +1,149 @@
 
 import './App.css'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import Home from './components/Home'
+import Explore from './components/Explore'
+import MyList from './components/MyList'
+import MyReviews from './components/MyReviews'
+import Auth from './components/LoginPage'
+import { db, auth } from './firebase'
+import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { onAuthStateChanged, signOut } from 'firebase/auth'
 
 function App() {
-    const [page, setPage] = useState("Home")
-    const [category, setCategory] = useState("Movies")
-    const [search, setSearch] = useState("")
-    const [mediaResults, setMediaResults] = useState([])
+    const [page, setPage] = useState("Login")
+    const [user, setUser] = useState(null)
+
     const [myList, setMyList] = useState([])
     const [reviews, setReviews] = useState([])
-    const [loading, setLoading] = useState(false)
 
     const [selectedMedia, setSelectedMedia] = useState(null)
     const [rating, setRating] = useState(5)
     const [reviewText, setReviewText] = useState("")
+    const [authLoading, setAuthLoading] = useState(true)
+    const [dataLoaded, setDataLoaded] = useState(false)
+    const [canSave, setCanSave] = useState(false)
+    const [firebaseError, setFirebaseError] = useState("")
 
-    // Search TMDB for movies or TV shows
-    async function searchTMDB(searchTerm, type) {
-        const response = await fetch(
-            `https://api.themoviedb.org/3/search/${type}?query=${encodeURIComponent(searchTerm)}`,
-            {
-                headers: {
-                    Authorization: `Bearer ${import.meta.env.VITE_TMDB_API_TOKEN}`,
-                    accept: "application/json"
-                }
-            }
-        )
+    useEffect(() => {
+        let isMounted = true
 
-        const data = await response.json()
-
-        if (!response.ok) {
-            throw new Error(data.status_message || "TMDB search failed")
-        }
-
-        return data.results.map((item) => ({
-            id: item.id,
-            title: item.title || item.name,
-            description: item.overview,
-            image: item.poster_path
-                ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
-                : "",
-            year: (item.release_date || item.first_air_date || "").slice(0, 4),
-            type: type === "movie" ? "Movie" : "TV Show",
-            language: item.original_language
-        }))
-    }
-
-    // Search based on selected category
-    async function searchMedia(event) {
-        event.preventDefault()
-
-        if (search.trim() === "") {
-            return
-        }
-
-        setLoading(true)
-        setMediaResults([])
-
-        try {
-            let results = []
-
-            if (category === "Movies") {
-                results = await searchTMDB(search, "movie")
-            } else {
-                results = await searchTMDB(search, "tv")
-
-                if (category === "K-dramas") {
-                    results = results.filter(
-                        (item) => item.language === "ko"
-                    )
-
-                    results = results.map((item) => ({
-                        ...item,
-                        type: "K-drama"
-                    }))
-                }
+        const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+            if (currentUser && currentUser.isAnonymous) {
+                await signOut(auth)
+                return
             }
 
-            setMediaResults(results)
-        } catch (error) {
-            console.log(error)
-            alert("Unable to search TMDB. Check your API token.")
-        }
+            if (!isMounted) {
+                return
+            }
+            if (!currentUser) {
+                setUser(null)
+                setMyList([])
+                setReviews([])
+                setPage("Login")
+                setDataLoaded(false)
+                setCanSave(false)
+                setFirebaseError("")
+                setAuthLoading(false)
+                return
+            }
+            setUser(currentUser)
+            setDataLoaded(false)
+            setCanSave(false)
+            setFirebaseError("")
 
-        setLoading(false)
-    }
+            try {
+                const userDataRef = doc(
+                    db,
+                    "users",
+                    currentUser.uid,
+                    "data",
+                    "mediaTracker"
+                )
 
-function addToList(media, status) {
-    const alreadySaved = myList.some(
-        (item) => item.id === media.id && item.type === media.type
-    )
+                const document = await getDoc(userDataRef)
 
-    if (alreadySaved) {
-        setMyList((previousList) =>
-            previousList.map((item) => {
-                if (item.id === media.id && item.type === media.type) {
-                    return { ...item, status: status }
+                if (!isMounted) {
+                    return
+                }
+
+                if (document.exists()) {
+                    const savedData = document.data()
+
+                    setMyList(savedData.myList || [])
+                    setReviews(savedData.reviews || [])
                 } else {
-                    return item
+                    setMyList([])
+                    setReviews([])
                 }
-            })
-        )
-    } else {
-        setMyList((previousList) => [
-            ...previousList,
-            { ...media, status: status }
-        ])
-    }
-}
+                setCanSave(true)
+                setPage("Home")
 
-// Change media status
-function updateStatus(id, type, newStatus) {
-    setMyList((previousList) =>
-        previousList.map((item) => {
-            if (item.id === id && item.type === type) {
-                return { ...item, status: newStatus }
-            } else {
-                return item
+            } catch (error) {
+                console.error("Error loading Firebase data:", error)
+                setFirebaseError("Unable to load your saved data. Please refresh the page.")
+            }
+
+            if (isMounted) {
+                setDataLoaded(true)
+                setAuthLoading(false)
             }
         })
-    )
-}
 
-// Remove media from My List
-function removeFromList(id, type) {
-    setMyList((previousList) =>
-        previousList.filter(
-            (item) => item.id !== id || item.type !== type
-        )
-    )
-}
+        return () => {
+            isMounted = false
+            unsubscribe()
+        }
+    }, [])
 
-    // Change media status
-    function updateStatus(id, newStatus) {
-        setMyList((previousList) =>
-            previousList.map((item) => {
-                if (item.id === id) {
-                    return { ...item, status: newStatus }
-                } else {
-                    return item
-                }
-            })
-        )
+    useEffect(() => {
+        async function saveData() {
+            if (!user || !dataLoaded || !canSave) {
+                return
+            }
+
+            try {
+                const userDataRef = doc(
+                    db,
+                    "users",
+                    user.uid,
+                    "data",
+                    "mediaTracker"
+                )
+
+                await setDoc(userDataRef, {
+                    myList: myList,
+                    reviews: reviews
+                })
+
+                console.log("Media Tracker data saved!")
+
+            } catch (error) {
+                console.error("Error saving Firebase data:", error)
+                setFirebaseError("Unable to save your changes.")
+            }
+        }
+
+        saveData()
+    }, [myList, reviews, user, dataLoaded, canSave])
+
+    async function handleLogout() {
+        try {
+            await signOut(auth)
+            setSelectedMedia(null)
+            setPage("Login")
+        } catch (error) {
+            console.error("Logout error:", error)
+            setFirebaseError("Unable to log out. Please try again.")
+        }
     }
 
-    // Remove media from My List
-    function removeFromList(id) {
-        setMyList((previousList) =>
-            previousList.filter((item) => item.id !== id)
-        )
-    }
-
-    // Open review form
     function openReview(media) {
         const existingReview = reviews.find(
-            (review) => review.id === media.id && review.type === media.type
+            (review) =>
+                review.id === media.id &&
+                review.type === media.type
         )
 
         setSelectedMedia(media)
@@ -168,7 +157,7 @@ function removeFromList(id, type) {
         }
     }
 
-    // Save review
+
     function saveReview(event) {
         event.preventDefault()
 
@@ -177,12 +166,14 @@ function removeFromList(id, type) {
             title: selectedMedia.title,
             type: selectedMedia.type,
             image: selectedMedia.image,
+            author: selectedMedia.author || "",
             rating: Number(rating),
             reviewText: reviewText
         }
 
         const existingReview = reviews.some(
-            (review) => review.id === selectedMedia.id &&
+            (review) =>
+                review.id === selectedMedia.id &&
                 review.type === selectedMedia.type
         )
 
@@ -209,64 +200,31 @@ function removeFromList(id, type) {
         setSelectedMedia(null)
     }
 
-    // Delete review
-    function deleteReview(id, type) {
-        setReviews((previousReviews) =>
-            previousReviews.filter(
-                (review) => review.id !== id || review.type !== type
-            )
+    if (authLoading) {
+        return (
+            <div className="app">
+                <h1>Media Tracker</h1>
+                <p>Loading...</p>
+            </div>
         )
     }
 
-    // Display a media card
-    function renderMediaCard(media, location) {
+    if (!user) {
         return (
-            <div className="media-card" key={`${media.type}-${media.id}`}>
-                {media.image && (
-                    <img src={media.image} alt={media.title} />
-                )}
+            <div className="app">
+                <h1>Media Tracker</h1>
+                <p>Keep track of your favorite movies, TV shows, and books!</p>
 
-                <h3>{media.title}</h3>
-                <p className="media-type">{media.type}</p>
-                <p>{media.year}</p>
-                <p>{media.description}</p>
+                <Auth />
+            </div>
+        )
+    }
 
-                {location === "Explore" && (
-                    <div className="media-buttons">
-                        <button onClick={() => addToList(media, "Want to Watch")}>
-                            + Add to Watchlist
-                        </button>
-
-                        <button onClick={() => addToList(media, "Watched")}>
-                            + Add to Watched
-                        </button>
-                    </div>
-                )}
-
-                {location === "My List" && (
-                    <>
-                        <label>Status:</label>
-
-                        <select
-                            value={media.status}
-                            onChange={(event) =>
-                                updateStatus(media.id, media.type, event.target.value)
-                            }
-                        >
-                            <option>Want to Watch</option>
-                            <option>Currently Watching</option>
-                            <option>Watched</option>
-                        </select>
-
-                        <button onClick={() => openReview(media)}>
-                            Write a Review
-                        </button>
-
-                        <button onClick={() => removeFromList(media.id, media.type)}>
-                            Remove
-                        </button>
-                    </>
-                )}
+    if (!dataLoaded) {
+        return (
+            <div className="app">
+                <h1>Media Tracker</h1>
+                <p>Loading your collection...</p>
             </div>
         )
     }
@@ -274,114 +232,64 @@ function removeFromList(id, type) {
     return (
         <div className="app">
             <h1>Media Tracker</h1>
-            <p>Keep track of your favorite movies and TV shows!</p>
+            <p>Keep track of your favorite movies, TV shows, and books!</p>
 
+            {firebaseError && (
+                <p className="auth-error">{firebaseError}</p>
+            )}
+
+            {/* Navigation */}
             <nav>
-                <button onClick={() => setPage("Home")}>Home</button>
-                <button onClick={() => setPage("Explore")}>Explore</button>
-                <button onClick={() => setPage("My List")}>My List</button>
-                <button onClick={() => setPage("My Reviews")}>My Reviews</button>
+                <button onClick={() => setPage("Home")}>
+                    Home
+                </button>
+
+                <button onClick={() => setPage("Explore")}>
+                    Explore
+                </button>
+
+                <button onClick={() => setPage("My List")}>
+                    My List
+                </button>
+
+                <button onClick={() => setPage("My Reviews")}>
+                    My Reviews
+                </button>
+
+                <button onClick={handleLogout}>
+                    Log Out
+                </button>
             </nav>
 
+            {/* Home */}
             {page === "Home" && (
-                <div>
-                    <h2>Welcome to Media Tracker!</h2>
-                    <p>Discover movies and TV shows and keep track of what you watch.</p>
-
-                    <button onClick={() => setPage("Explore")}>
-                        Explore Media
-                    </button>
-                </div>
+                <Home setPage={setPage} />
             )}
 
+            {/* Explore */}
             {page === "Explore" && (
-                <div>
-                    <h2>Explore Media</h2>
-
-                    <form onSubmit={searchMedia}>
-                        <select
-                            value={category}
-                            onChange={(event) => setCategory(event.target.value)}
-                        >
-                            <option>Movies</option>
-                            <option>TV Shows</option>
-                            <option>K-dramas</option>
-                        </select>
-
-                        <input
-                            type="text"
-                            placeholder="Search for movies or shows..."
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                        />
-
-                        <button type="submit">Search</button>
-                    </form>
-
-                    {loading && <p>Searching...</p>}
-
-                    <div className="media-grid">
-                        {mediaResults.map((media) =>
-                            renderMediaCard(media, "Explore")
-                        )}
-                    </div>
-                </div>
+                <Explore setMyList={setMyList} />
             )}
 
+            {/* My List */}
             {page === "My List" && (
-                <div>
-                    <h2>My List</h2>
-
-                    <div className="media-grid">
-                        {myList.map((media) =>
-                            renderMediaCard(media, "My List")
-                        )}
-                    </div>
-
-                    {myList.length === 0 && (
-                        <p>You haven't added anything yet.</p>
-                    )}
-                </div>
+                <MyList
+                    myList={myList}
+                    setMyList={setMyList}
+                    openReview={openReview}
+                />
             )}
 
+            {/* My Reviews */}
             {page === "My Reviews" && (
-                <div>
-                    <h2>My Reviews</h2>
-
-                    <div className="media-grid">
-                        {reviews.map((review) => (
-                            <div
-                                className="media-card"
-                                key={`${review.type}-${review.id}`}
-                            >
-                                {review.image && (
-                                    <img src={review.image} alt={review.title} />
-                                )}
-
-                                <h3>{review.title}</h3>
-                                <p>{review.type}</p>
-                                <p>Rating: {review.rating}/5</p>
-                                <p>{review.reviewText}</p>
-
-                                <button onClick={() => openReview(review)}>
-                                    Edit Review
-                                </button>
-
-                                <button
-                                    onClick={() => deleteReview(review.id, review.type)}
-                                >
-                                    Delete Review
-                                </button>
-                            </div>
-                        ))}
-                    </div>
-
-                    {reviews.length === 0 && (
-                        <p>You haven't written any reviews yet.</p>
-                    )}
-                </div>
+                <MyReviews
+                    reviews={reviews}
+                    setReviews={setReviews}
+                    openReview={openReview}
+                />
             )}
 
+            {/* Review Modal */}
             {selectedMedia && (
                 <div className="review-modal">
                     <div className="review-form">
@@ -392,7 +300,9 @@ function removeFromList(id, type) {
 
                             <select
                                 value={rating}
-                                onChange={(event) => setRating(event.target.value)}
+                                onChange={(event) =>
+                                    setRating(event.target.value)
+                                }
                             >
                                 <option value="1">1 Star</option>
                                 <option value="2">2 Stars</option>
@@ -405,11 +315,15 @@ function removeFromList(id, type) {
 
                             <textarea
                                 value={reviewText}
-                                onChange={(event) => setReviewText(event.target.value)}
+                                onChange={(event) =>
+                                    setReviewText(event.target.value)
+                                }
                                 placeholder="Write your thoughts..."
                             />
 
-                            <button type="submit">Save Review</button>
+                            <button type="submit">
+                                Save Review
+                            </button>
 
                             <button
                                 type="button"
